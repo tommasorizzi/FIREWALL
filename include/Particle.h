@@ -101,7 +101,7 @@ class Particles{
         // We physically reorder vectors so data for Wall X is contiguous in memory.
         std::cout << "Sorting and reordering particles..." << std::endl;
         
-        size_t n_particles = wall_id.size();
+        n_particles = wall_id.size();
         std::vector<size_t> p_indices(n_particles);
         std::iota(p_indices.begin(), p_indices.end(), 0);
 
@@ -142,6 +142,8 @@ class Particles{
         vy = std::vector<double>(vy.begin() + start_offset, vy.begin() + end_offset);
         vz = std::vector<double>(vz.begin() + start_offset, vz.begin() + end_offset);
         energy = std::vector<double>(energy.begin() + start_offset, energy.begin() + end_offset);
+        n_particles = wall_id.size();
+        angle.resize(n_particles);
     }
 
     /**
@@ -152,6 +154,7 @@ class Particles{
     std::vector<int> get_unique_wall_ids () {
         // --- Identify Unique IDs ---
         std::vector<int> unique_wall_ids;
+        if (wall_id.empty()) return unique_wall_ids;
         unique_wall_ids.push_back(wall_id[0]);
         for (size_t i = 1; i < wall_id.size(); ++i) {
             if (wall_id[i] != wall_id[i - 1]) {

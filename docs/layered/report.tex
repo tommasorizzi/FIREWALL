@@ -1,0 +1,218 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,graphicx,booktabs,array,xcolor,fancyhdr,hyperref}
+\usepackage[top=21mm,bottom=21mm,left=20mm,right=20mm,headheight=15pt]{geometry}
+\definecolor{ink}{HTML}{182E38}
+\definecolor{teal}{HTML}{246484}
+\definecolor{rust}{HTML}{A54E32}
+\hypersetup{colorlinks=true,urlcolor=teal,linkcolor=teal,pdftitle={FIREWALL 1D heat transport across a W/EUROFER97 bond},pdfauthor={FIREWALL local development branch}}
+\renewcommand{\familydefault}{\sfdefault}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small FIREWALL\quad / \quad Thermal modelling}
+\fancyhead[R]{\small W / EUROFER97}\fancyfoot[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\newcommand{\kicker}[1]{{\small\bfseries\color{rust}#1}\par}
+\newcommand{\heading}[1]{{\LARGE\bfseries\color{ink}#1}\par\vspace{2pt}}
+\newcommand{\sub}[1]{\par\vspace{4pt}{\large\bfseries\color{teal}#1}\par}
+\newcommand{\captionline}[1]{{\small\color{ink}#1}\par}
+\newcommand{\fig}[1]{\begin{center}\includegraphics[width=.98\linewidth]{#1.pdf}\end{center}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\us}{\ensuremath{\mu\mathrm{s}}}
+\begin{document}
+\kicker{Implementation and verification \hfill 30 November 2026}
+{\fontsize{28}{31}\selectfont\bfseries\color{ink} Heat transport through\\tungsten armour and EUROFER97\par}
+\vspace{3mm}
+FIREWALL now accepts a tungsten thickness for each wall triangle. A heat pulse can raise the temperature in either layer, and the heat crossing the bond is available as a function of time. The new mode models a perfectly bonded, laterally insulated column with temperature-dependent material properties.
+
+\fig{columns}
+\captionline{Figure 1. Three wall elements share the same depth coordinates. The dots are temperature points. Each line separating the two colours marks that triangle's specified armour thickness. The schematic exaggerates the spacing for clarity.}
+
+\sub{What the benchmarks establish}
+\begin{tabular}{@{}p{.25\linewidth}p{.70\linewidth}@{}}
+\toprule
+Steady conduction & A 2.0 mm W layer on 16.4 mm of substrate gives the analytical heat flux of 100.000 kW/m$^2$ and bond temperature of 627.667 K.\\[3pt]
+Energy balance & A 60 kJ/m$^2$ pulse deposited on either or both sides is recovered in the enthalpy balance. The largest total residual is $6.86\times10^{-12}$ of the pulse.\\[3pt]
+MEMENTO comparison & At 16 \um{} spacing, the largest profile difference is 0.2433 K on the native grids and 0.00586 K with coincident temperature points. The reference is a run of the explicit MEMENTO solver.\\
+\bottomrule
+\end{tabular}
+
+All three tests exercise solid-state heat conduction. The transient comparison uses a common prescribed volumetric source. Verification of a DEMO particle-deposition campaign is deferred until its source is available.
+
+\newpage
+\kicker{Numerical method}
+\heading{How heat crosses a bond inside a grid interval}
+Let $s$ increase into the wall and let $d$ be the physical W thickness. When $s_i\le d<s_{i+1}$, the two distances are $\ell_W=d-s_i$ and $\ell_E=s_{i+1}-d$. Fourier's law on either side and continuity of temperature and normal heat flux give
+\[
+ R_I=\frac{\ell_W}{k_W(T_i)}+\frac{\ell_E}{k_E(T_{i+1})},\qquad
+ q_I=\frac{T_i-T_{i+1}}{R_I},\qquad
+ T_I=T_i-q_I\frac{\ell_W}{k_W(T_i)} .
+\]
+A positive $q_I$ carries heat into EUROFER. $R_I$ is the resistance per unit area in m$^2$ K/W. A node exactly on the bond belongs to W for a positive armour thickness. Distances of zero are valid in the formula.
+\fig{bond}
+\captionline{Figure 2. One pair of adjacent temperature points brackets the bond. The same computed flux leaves W and enters EUROFER. The position of the bond can vary continuously between the points.}
+
+\sub{Heat storage and time advancement}
+Each point stores the sensible enthalpy of its own material, $H_m(T)=\int^T\rho_m(u)c_{p,m}(u)\,du$. With nodal width $V_i$ per unit wall area and volumetric power $Q_i$ in W/m$^3$, the implicit update is
+\[
+ V_i[H_m(T_i^{n+1})-H_m(T_i^n)]
+  =\Delta t\,[q_{i-1/2}^{n+1}-q_{i+1/2}^{n+1}+V_i Q_i] .
+\]
+FIREWALL iterates a tridiagonal backward-Euler system. A secant heat capacity represents the enthalpy change. Three-point Gaussian integration splits at property knots. On same-material faces, $k$ is evaluated at the mean of the adjacent temperatures. Insulated end points retain their half-width storage and applied source.
+
+\sub{What subcell resolution means}
+The flux uses the physical bond position. Storage still assigns the entire nodal volume according to its centre. Its material boundary can differ from the bond by up to half the local point spacing. Refinement matters when an armour layer or a deposition peak spans few points. Test 3 measures this effect.
+
+\newpage
+\kicker{Materials and use}
+\heading{Set the armour thickness and interpret the outputs}
+The new mode uses FIREWALL's tungsten fits and the EUROFER97 tables in the specified MEMENTO branch. Each EUROFER property is linear between the points below and held at its nearest endpoint outside its tabulation.
+\begin{center}\small
+\begin{tabular}{@{}rrrrrrrrrr@{}}\toprule
+Temperature ($^\circ$C) &20&50&100&200&300&400&500&600&700\\ \midrule
+$k$ (W/m K)&28.08&28.86&29.78&30.38&30.01&29.47&29.58&31.12&---\\
+$c_p$ (J/kg K)&439&462&490&523&546&584&660&800&---\\
+$\rho$ (kg/m$^3$)&7744&7750&7740&7723&7691&7657&7625&7592&7559\\\bottomrule
+\end{tabular}\end{center}
+Temperature fields are in kelvin. The upper endpoint for $k$ and $c_p$ is 873.15 K. The EUROFER calculation represents sensible heating. For tungsten, 3695 K is the surface melt-onset threshold. Evolution of melt fraction, latent heat and motion lies outside this model.
+
+\sub{Run a layered column in the normal HDF5 workflow}
+For uniform armour, add \code{w\_thickness\_m: 0.0005} to the existing configuration. For variable armour, supply a one-dimensional \code{/w\_thickness\_m} dataset in the wall HDF5 file instead. Its entries are metres in mesh-row order, indexed like \code{nodes}, including row zero. Use one thickness source. Values from zero (pure EUROFER) to $L$ (pure W) are accepted. Omitting both inputs selects the original tungsten solver.
+\begin{verbatim}
+build/firewall --config config.txt --wall wall.h5 --part particles.h5 \
+  --interp interpolation.h5 --out layered.h5 --store_all_times \
+  --full_profile_walls 1,2
+\end{verbatim}
+The layered grid extends to $L$. Results follow \code{/wall\_ids} order. Use \code{/full\_profiles/depths} for the actual coordinates of each saved profile.
+
+\begin{tabular}{@{}p{.43\linewidth}p{.52\linewidth}@{}}
+\toprule
+\code{/w\_thickness\_m} & Actual input W thickness per processed triangle.\\
+\code{/interface\_temperature\_K} & Reconstructed temperature at the bond.\\
+\code{/interface\_flux\_W\_m2} & Positive for transfer from W into EUROFER.\\
+\code{/eurofer\_over\_873K\_time\_s} & First simulation time any EUROFER point exceeds 873.15 K. NaN if never exceeded.\\\bottomrule
+\end{tabular}
+
+Bond fields follow the surface-temperature time selection and contain NaN for single-material columns. A particle's deposition pulse is integrated over its overlap with each time step. The CLI still uses its supplied particle deposition lookup for every triangle. A predictive layered DEMO calculation requires a transport source appropriate to its layer geometry. These heat-solver tests prescribe $Q$ independently.
+
+\newpage
+\kicker{Test 1 \hfill Exact steady solution}
+\heading{Does a bond between nodes give the correct flux?}
+\sub{Aim}
+Isolate the two-material face calculation. With constant conductivities and fixed endpoint temperatures the exact profile is piecewise linear, so an error in bond position or resistance can be measured directly.
+
+\sub{Implementation}
+The 18.4 mm slab has endpoints at 629 K and 573 K and zero internal source. Set $k_W=150$ and $k_E=30$ W/(m K). The temperature grid in millimetres is $[0,0.4,1.7,2.9,6,12,18.4]$. Start at 573 K and take 16 implicit relaxation steps of 100 s with the endpoints held fixed. For the 2.0 mm bond, the distances to the neighbouring points are 0.3 and 0.9 mm.
+\[
+ q_{\rm exact}=\frac{629-573}{d/150+(L-d)/30},\qquad
+ T_{\rm exact}(s)=629-q_{\rm exact}\left[\frac{\min(s,d)}{150}
+                         +\frac{\max(s-d,0)}{30}\right].
+\]
+\fig{steady}
+\captionline{Figure 3. The left panel shows the complete column. The right panel resolves the off-centre bond and the change in slope. The diamond is reconstructed from the computed temperature points.}
+
+\sub{Result}
+At $d=2.0$ mm the computed bond flux is $99\,999.999999998$ W/m$^2$ and $T_I=627.666666667$ K. The largest error at a temperature node is $3.41\times10^{-13}$ K. The benchmark also moves the bond to 2.3 mm, 2.8 mm and exactly onto the 1.7 mm node, then tests $d=0$ and $d=L$. Across all six cases the largest nodal error is $4.55\times10^{-13}$ K.
+
+The test checks every node to $10^{-8}$ K and each two-material bond flux to a relative tolerance of $10^{-9}$. The two pure-material limits return an undefined bond diagnostic.
+
+\newpage
+\kicker{Test 2 \hfill Transient energy balance}
+\heading{Does every joule remain in the insulated slab?}
+\sub{Aim}
+Check the nonlinear heat storage in each material, both signs of heat transfer at the bond, and conservation during heating and subsequent redistribution.
+
+\sub{Implementation}
+Start the 2.56 mm slab at 565 K, with 0.5 mm W and a 32 \um{} grid. Use the temperature-dependent properties on both sides. The volumetric source is proportional to $\max(0,1-|s-d|/0.48\,\mathrm{mm})$. Apply it to W only, EUROFER only or both, and normalise each case to 60 kJ/m$^2$. Heat for 0.20 ms, then evolve to 0.80 ms with insulated endpoints and a 2 \us{} time step.
+
+An independent composite Simpson quadrature integrates $\rho c_p$ from the initial to the current temperature at each point. At every step, check total enthalpy against the applied energy and check each material separately. For W, the expected gain is its own applied energy minus $\sum_n q_I^{n}\Delta t$. For EUROFER, the same transfer is added.
+\fig{conservation}
+\captionline{Figure 4. Shading marks the pulse. After switch-off, the applied energy stays at 60 kJ/m$^2$ while conduction continues to move heat across the bond.}
+
+\sub{Result at 0.80 ms}
+\begin{center}\small\begin{tabular}{@{}lrrr@{}}\toprule
+Source placement & Stored in W & Stored in EUROFER & Net W to EUROFER\\
+ & \multicolumn{3}{c}{kJ/m$^2$}\\ \midrule
+W only &46.630&13.370&$+13.370$\\
+EUROFER only &10.959&49.041&$-10.959$\\
+Across bond &28.496&31.504&$+1.004$\\\bottomrule
+\end{tabular}\end{center}
+Across all 1200 time steps, the largest total residual is $6.86\times10^{-12}$ of the prescribed pulse. The largest individual material residual is $6.77\times10^{-12}$. Both checks use a $10^{-8}$ relative tolerance. In the across-bond case, direct heating supplied 29.5 kJ/m$^2$ to W and 30.5 kJ/m$^2$ to EUROFER.
+
+\newpage
+\kicker{Test 3 \hfill Cross-code comparison}
+\heading{Do FIREWALL and MEMENTO predict the same transient?}
+\sub{Aim}
+Exercise the implemented solver against the independent explicit heat update on the specified MEMENTO branch. Control the deposition, dimensions, surface conditions, initial state and sampling times so that differences can be traced to the thermal discretisation.
+
+\sub{Matched physical setup}
+Start at 573.15 K with a 0.5 mm W layer on 2.06 mm of EUROFER. MEMENTO runs a 3D flat slab with eight cells along each lateral axis, a fixed surface, zero surface and side heat flux, and no melt motion. Disable radiation, thermionic and evaporative cooling. Repeat at 64, 32 and 16 \um{} spacing in depth. Each run advances 400 steps of 1 \us{}.
+
+Both codes read the same four-point source in depth. Its values are zero at the surface, $10^{11}$ W/m$^3$ at 0.32 mm, and zero at 0.96 and 2.56 mm. Linear interpolation defines the source between those points. The MEMENTO input maps $s$ to $y=2.56\,\mathrm{mm}-s$ and replicates the source laterally. Each solver deposits exactly 19.2 kJ/m$^2$ over 400 \us{} to the precision of its source audit.
+\fig{profiles}
+\captionline{Figure 5. The dotted line is the physical bond. The right panel shows the heated part of the slab. Error statistics include the full solid depth at 100, 200, 300 and 400 \us{}. MEMENTO symbols are subsampled for readability.}
+
+\sub{Boundary and sampling checks}
+MEMENTO includes the cell containing the configured free surface. Placing the coordinate exactly on a face added one solid row in an initial trial. Positioning it $10^{-12}$ m inside the intended row gives a discrete solid extent of exactly 2.56 mm on each grid. The extraction checks the material mask and lateral uniformity at every saved time. It also checks MEMENTO's deposited volume energy, 0.0768 J over $4\times10^{-6}$ m$^2$.
+
+FIREWALL first uses its usual points at the wall endpoints and at integer grid intervals. Its temperature is interpolated to MEMENTO centres with a slope break at the bond. A second pass supplies the MEMENTO cell centres and physical end faces directly to the same FIREWALL thermal operator. This isolates the effect of where each material stores heat.
+
+\newpage
+\kicker{Test 3 \hfill Temperature and flux results}
+\heading{Grid placement matters most for the early bond flux}
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+FIREWALL grid & Spacing & Peak $|\Delta T|$ & RMS $\Delta T$ & Peak relative $|\Delta q_I|$\\
+ & \um{} & K & K & \%\\ \midrule
+Native &64&0.79835&0.11206&73.09\\
+Native &32&0.39311&0.05353&33.58\\
+Native &16&0.24328&0.03417&14.15\\ \addlinespace
+Matched centres &64&0.00563&0.00158&0.214\\
+Matched centres &32&0.00581&0.00158&0.295\\
+Matched centres &16&0.00586&0.00155&0.305\\\bottomrule
+\end{tabular}\end{center}
+$\Delta$ denotes FIREWALL minus MEMENTO. RMS weights each solid centre and saved post-initial time equally. The flux comparison uses the same series-resistance formula to reconstruct $q_I$ from the two bracketing MEMENTO temperatures. MEMENTO's internal face-flux array was not exported.
+\fig{residuals}
+\captionline{Figure 6. At 16 \um{}, the largest native-grid temperature difference occurs near the bond. The right panel compares the two FIREWALL samplings against the flux reconstructed from the MEMENTO output.}
+
+At 400 \us{} the MEMENTO peak rise is 11.385 K on the fine grid. Its reconstructed bond temperature is 583.036 K and its bond flux is 2.440 MW/m$^2$. Native FIREWALL gives 583.262 K and 2.315 MW/m$^2$, a flux difference of 5.12\%. With matching centres FIREWALL gives 583.033 K and 2.437 MW/m$^2$. The peak native-grid flux difference of 14.15\% occurs earlier, at 100 \us{}.
+
+Matching centres also matches the material volume assigned to each point. The small remaining differences include the implicit and explicit time updates and the two ways of integrating material enthalpy. The matched-centre errors at fixed time step plateau under spatial refinement. For DEMO studies that depend on near-bond flux, repeat the depth-resolution check at the actual armour thickness and pulse width.
+
+\sub{Regression criteria}
+The native-grid maximum profile difference must decrease at each refinement, stay below 0.8 K, and meet 0.25 K and 15\% flux limits on the finest grid. The matched-centre finest-grid limits are 0.05 K and 2\%. These are regression limits for this prescribed transient.
+
+\newpage
+\kicker{Reproduction and provenance}
+\heading{Run the checks and regenerate the reference}
+\sub{FIREWALL}
+On the local \code{w-eurofer-interface} branch, configure a build with C++20, HDF5 and OpenMP. Run from the repository root.
+\begin{verbatim}
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+\end{verbatim}
+Each compiled benchmark writes a CSV file in the build directory. The filenames begin with \code{layered\_} and end in \code{steady.csv}, \code{conservation.csv} or \code{memento.csv}. The additional CLI smoke check exercises variable and uniform thickness, pure-material limits, the EUROFER range flag, pulse integration, and both HDF5 time-storage modes. The default suite ran eight checks, all passing. The synthetic homogeneous-W CLI temperature history was also compared against a separate build of upstream \code{88e99fc} and was bit-for-bit identical.
+
+\sub{MEMENTO}
+The directory \code{tests/layered/} contains the power table, solver inputs, reference profiles and extraction scripts. The three centreline files were extracted from unmodified MEMENTO plotfiles. Reading these committed references allows offline CTest runs. To regenerate them from the executable, run the following for each grid, choosing a fresh output directory. The extractor uses Python, NumPy and yt.
+\begin{verbatim}
+cd tests/layered
+for n in 64 128 256; do
+  python3 run_memento.py /path/to/swam /tmp/slab-$n $n
+  python3 extract_reference.py /tmp/slab-$n memento_$n.tsv
+done
+\end{verbatim}
+\sub{Source revisions}
+\begin{itemize}
+\item FIREWALL starting revision \code{88e99fc1}.\quad
+\href{https://github.com/iterorganization/FIREWALL/tree/88e99fc1ebc9cf8533282f3bccda3c6eb80ec0b9}{Upstream repository}
+\item MEMENTO branch \code{JOREK\_DEMO\_MEMENTO}, revision \code{f62cf19a}.\\
+\href{https://github.com/tommasorizzi/SWAM_TR/blob/f62cf19a376cc2118eb18e52aaacda9a84eb7bb2/src_3D/material_prop_mod.f90}{Interface implementation}\quad
+\href{https://github.com/tommasorizzi/SWAM_TR/blob/f62cf19a376cc2118eb18e52aaacda9a84eb7bb2/src_3D/material_prop_eurofer_mod.f90}{EUROFER97 properties}
+\item AMReX revision \code{66028f892b7d}, built in 3D with MPI, OpenMP and Fortran interfaces. The benchmark used a single MPI rank and OpenMP thread.\quad
+\href{https://github.com/AMReX-Codes/amrex/tree/66028f892b7d0e0902ffe821e10fcc0915ab1cda}{AMReX revision}
+\end{itemize}
+These results cover the prescribed solid-state thermal problems. Actual DEMO source maps, lateral heat transport, bond resistance and post-melt evolution require separate physical inputs or models.
+\end{document}

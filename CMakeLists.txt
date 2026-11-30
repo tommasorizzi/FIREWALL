@@ -89,6 +89,12 @@ target_link_libraries(benching_workflow PRIVATE core_lib firewall_warnings)
 include(CTest)
 
 if(BUILD_TESTING)
+    add_executable(layered_bench tests/layered/bench.cpp)
+    target_link_libraries(layered_bench PRIVATE core_lib firewall_warnings)
+    foreach(case steady conservation memento)
+        add_test(NAME layered_${case} COMMAND layered_bench ${case}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/layered ${CMAKE_CURRENT_BINARY_DIR}/layered_${case}.csv)
+    endforeach()
     # Smoke tests: these need no input data, so they run anywhere (including CI)
     # and catch the most common breakages -- a target that does not link, or an
     # executable that cannot start.
@@ -100,6 +106,9 @@ if(BUILD_TESTING)
     # Zenodo API on the loopback interface, so no network access is needed.
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME layered_cli_smoke COMMAND ${Python3_EXECUTABLE}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/layered/cli_smoke.py $<TARGET_FILE:firewall>)
+        set_tests_properties(layered_cli_smoke PROPERTIES SKIP_RETURN_CODE 77)
         add_test(NAME fetch_data
                  COMMAND ${Python3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fetch_data.py)

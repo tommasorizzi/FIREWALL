@@ -15,6 +15,14 @@ The official FIREWALL paper is TO BE ADDED.
 *   **HDF5 Integration**: Efficient I/O for handling large particle datasets and storing simulation results.
 *   **Parallel Execution**: OpenMP support for parallel processing of wall elements.
 
+## Layered tungsten and EUROFER97
+
+Set `w_thickness_m: 0.0005` in the simulation configuration for uniform 0.5 mm tungsten armour on EUROFER97. For variable armour, put a one-dimensional `/w_thickness_m` dataset in the wall HDF5 file instead. Supply one length in metres per mesh row, including row zero. The solver uses the physical bond location on the shared depth grid. A triangle may have a thickness from zero to the full depth `L`. With neither input, FIREWALL selects its original homogeneous tungsten solver.
+
+Layered outputs include the bond temperature and normal heat flux, the applied thickness, and the first time a EUROFER node exceeds 873.15 K. The CLI uses its supplied deposition lookup. A predictive calculation requires a source appropriate to the material stack.
+
+The illustrated report explains the implementation and all three benchmarks. The reproduction notes include commands for rerunning the MEMENTO comparison and regenerating the figures. [Heat-solver report](docs/layered-heat-solver.pdf) · [Benchmark reproduction](tests/layered/README.md)
+
 ## Requirements
 
 To compile FIREWALL, you need to have the following software installed:

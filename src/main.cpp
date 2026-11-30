@@ -5,6 +5,8 @@
 #include <cmath>
 #include <iostream>
 #include <numeric>
+#include <exception>
+#include <limits>
 #include <string>
 #include <vector>
 #include <fstream>
@@ -54,6 +56,8 @@ std::vector<double> construct_target_depths(const SimulationParams& params) {
     int N_x1 = static_cast<int>(L_1 / params.delta_x1);
     int N_x2 = static_cast<int>(L_2 / params.delta_x2);
 
+    if (N_x1 + N_x2 < 1) return {0.0};
+
     // Target depths
     std::vector<double> target_depths(N_x1 + N_x2);
     target_depths[0] = 0.0;
@@ -77,6 +81,8 @@ struct Result {
     std::vector<std::vector<double>> full_profile;
     double energy_fraction = 1.0;
     bool store_full = false;
+    std::vector<double> bond_temperature, bond_flux;
+    double eurofer_over_limit_s = std::numeric_limits<double>::quiet_NaN();
 };
 
 // Splash screen for the FIREWALL simulation.
@@ -94,7 +100,7 @@ void make_splash() {
     std::cout << "\n";
 }
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[]) try {
     ArgParser::Args args = ArgParser::parse(argc, argv);
     if (args.help) {
         ArgParser::printUsage(argv[0]);
@@ -139,6 +145,20 @@ int main(int argc, char* argv[]) {
     if (wallFile < 0) throw std::runtime_error("Failed to open wall file: " + args.wallPath);
 
     std::vector<double> wall = Utils::readH5DoubleDataset(wallFile, "nodes");
+    const size_t n_walls = wall.size()/9;
+    if (wall.size()%9 != 0) throw std::runtime_error("wall nodes must contain nine coordinates per triangle");
+    std::vector<double> thickness;
+    const bool map_present = H5Lexists(wallFile, "w_thickness_m", H5P_DEFAULT) > 0;
+    if (map_present) {
+        hid_t ds = H5Dopen2(wallFile, "w_thickness_m", H5P_DEFAULT);
+        hid_t sp = H5Dget_space(ds);
+        int rank = H5Sget_simple_extent_ndims(sp);
+        H5Sclose(sp);
+        H5Dclose(ds);
+        thickness = Utils::readH5DoubleDataset(wallFile, "w_thickness_m");
+        if (rank != 1 || thickness.size() != n_walls)
+            throw std::runtime_error("w_thickness_m must have one value per wall mesh row");
+    }
     H5Fclose(wallFile);
 
     // Particles
@@ -147,6 +167,15 @@ int main(int argc, char* argv[]) {
     std::vector<int> unique_wall_ids = particles.get_unique_wall_ids();
 
     SimulationParams params(args.configPath);
+
+    if (map_present && params.w_thickness_m)
+        throw std::runtime_error("specify tungsten thickness in either wall HDF5 or config");
+    if (params.w_thickness_m) thickness.assign(n_walls, *params.w_thickness_m);
+    const bool layered = map_present || params.w_thickness_m.has_value();
+    for (double d : thickness)
+        if (!(d >= 0 && d <= params.L)) throw std::runtime_error("w_thickness_m outside [0,L]");
+    for (int id : unique_wall_ids)
+        if (id < 0 || static_cast<size_t>(id) >= n_walls) throw std::runtime_error("particle wall ID outside mesh");
 
     // --- Prepare Interpolator and Material ---
     
@@ -178,23 +207,34 @@ int main(int argc, char* argv[]) {
     std::vector<std::pair<size_t, size_t>> ranges = get_particle_ranges(particles, selected_wall_ids);
     
     // Target Depth Grid
+    if (!(params.L > 0 && params.L_sub >= 1 && params.delta_x1 > 0 && params.delta_x2 > 0 &&
+          params.dt_small > 0 && params.dt_large > 0 && params.t_dep > 0 && params.t_end >= params.t_start))
+        throw std::invalid_argument("invalid length, grid spacing or simulation time");
     std::vector<double> target_depths = construct_target_depths(params);
+
+    if (layered) {
+        if (params.L-target_depths.back() > 1.e-12*params.L) target_depths.push_back(params.L);
+        else target_depths.back() = params.L;
+    }
 
     std::vector<double> times;
     times.push_back(params.t_start);
     while (times.back() < params.t_end) times.push_back(times.back() + (times.back() >= params.t_interm && params.t_interm > params.t_start ? params.dt_large : params.dt_small) );
     
+    if (layered) times.back() = params.t_end;
+
     // --- Initialize Interpolator and Solver ---
     const Interpolator interpolator(args.interpPath);
-    const Solver solver({}, target_depths);  // Empty material for now.
+    const Solver tungsten_solver({}, target_depths);
     std::vector<Result> results(selected_wall_ids.size());
 
 
 
     // --- Parallel Loop ---
     const int n_selected = static_cast<int>(selected_wall_ids.size());
+    std::vector<std::exception_ptr> failures(n_selected);
     #pragma omp parallel for schedule(dynamic)
-    for (int i = 0; i < n_selected; ++i) {
+    for (int i = 0; i < n_selected; ++i) try {
         vv out_T (times.size(), v(target_depths.size(), 0.0));
     
         // Save T[:, 0]
@@ -249,14 +289,30 @@ int main(int argc, char* argv[]) {
         const auto t_loss_view = std::span(particles.t_loss).subspan(start, count);
 
         // Solve the heat equation for this wall element
+        std::optional<Solver> column;
+        if (layered) column.emplace(Material{}, target_depths, Solver::Layer{thickness[wid]});
+        const Solver& solver = column ? *column : tungsten_solver;
         solver.solve(dE_dx, weight_view, t_loss_view, params, coeff, times, out_T);
 
+        if (layered) {
+            for (size_t n = 0; n < times.size(); ++n) {
+                const auto& t = out_T[n];
+                if (args.storeAllTimes || n+1 == times.size()) {
+                    const auto bond = solver.interfaceState(t);
+                    results[i].bond_temperature.push_back(bond.temperature);
+                    results[i].bond_flux.push_back(bond.flux);
+                }
+                if (std::isnan(results[i].eurofer_over_limit_s) &&
+                    std::any_of(t.begin()+solver.firstSubstrate(), t.end(), [](double k){return k > 873.15;}))
+                    results[i].eurofer_over_limit_s = times[n];
+            }
+        }
         double t_melt = 1e20;  // Default to infinity
         bool melted = false;
         double T_melt = 3695.0;
 
         for (size_t tstep = 0; tstep < times.size(); ++tstep) {
-            if (!melted && out_T[tstep][0] >= T_melt) {
+            if ((!layered || thickness[wid] > 0) && !melted && out_T[tstep][0] >= T_melt) {
                 t_melt = times[tstep];
                 melted = true;
             }
@@ -267,8 +323,14 @@ int main(int argc, char* argv[]) {
             for (size_t j = start; j < end; ++j) {
                 // Include particle only if it arrived before or at the surface melting time
                 if (particles.t_loss[j] <= t_melt) {
+                    double fraction = 1.0;
+                    if (layered) {
+                        const double start_time = std::max(params.t_start, particles.t_loss[j]);
+                        const double end_time = std::min(t_melt, particles.t_loss[j] + params.t_dep);
+                        fraction = std::clamp((end_time - start_time)/params.t_dep, 0., 1.);
+                    }
                     for (size_t d = 0; d < target_depths.size(); ++d) {
-                        cum_E_dep_melt[d] += dE_dx[d * count + (j - start)] * particles.weight[j];
+                        cum_E_dep_melt[d] += dE_dx[d * count + (j - start)] * particles.weight[j] * fraction;
                     }
                 }
             }
@@ -298,7 +360,7 @@ int main(int argc, char* argv[]) {
             results[i].energy_fraction = 1.0;  // 100% if it never reaches T_melt
         }
 
-        results[i].surf_temp.resize(times.size());
+        if (layered && thickness[wid] == 0) results[i].energy_fraction = std::numeric_limits<double>::quiet_NaN();
 
         if (args.storeAllTimes) {
             results[i].surf_temp.resize(times.size());
@@ -319,7 +381,10 @@ int main(int argc, char* argv[]) {
         }
 
         results[i].wall_id = wid;
+    } catch (...) {
+        failures[i] = std::current_exception();
     }
+    for (const auto& failure : failures) if (failure) std::rethrow_exception(failure);
 
     // --- Write Results ---
     std::cout << "Writing results to " << args.outPath << "..." << std::endl;
@@ -390,6 +455,26 @@ int main(int argc, char* argv[]) {
         space2 = H5Screate_simple(1, dims_wid, NULL);  // flat (n_walls,)
     }
 
+    if (layered) {
+        std::vector<double> wall_thickness, over_limit, bond_t, bond_q;
+        for (const auto& r : results) {
+            wall_thickness.push_back(thickness[r.wall_id]);
+            over_limit.push_back(r.eurofer_over_limit_s);
+            bond_t.insert(bond_t.end(), r.bond_temperature.begin(), r.bond_temperature.end());
+            bond_q.insert(bond_q.end(), r.bond_flux.begin(), r.bond_flux.end());
+        }
+        auto write = [&](const char* name, hid_t space, const std::vector<double>& values) {
+            hid_t ds = H5Dcreate2(resFile, name, H5T_NATIVE_DOUBLE, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+            auto status = H5Dwrite(ds, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, values.data());
+            H5Dclose(ds);
+            if (status < 0) throw std::runtime_error(std::string("could not write ") + name);
+        };
+        write("w_thickness_m", space1, wall_thickness);
+        write("eurofer_over_873K_time_s", space1, over_limit);
+        write("interface_temperature_K", space2, bond_t);
+        write("interface_flux_W_m2", space2, bond_q);
+    }
+
     hid_t ds1 = H5Dcreate2(resFile, "wall_ids", H5T_NATIVE_DOUBLE, space1, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     H5Dwrite(ds1, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, wall_ids_out.data());
     H5Dclose(ds1);
@@ -425,4 +510,7 @@ int main(int argc, char* argv[]) {
     std::cout << "Done." << std::endl;
 
     return 0;
+} catch (const std::exception& ex) {
+    std::cerr << "FIREWALL: " << ex.what() << '\n';
+    return 1;
 }

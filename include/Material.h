@@ -1,63 +1,25 @@
 #ifndef INCLUDE_MATERIAL_H_
 #define INCLUDE_MATERIAL_H_
 
-#include <string>
 #include <vector>
 
-/**
- * @brief Represents material properties for thermal calculations.
- *
- * Currently implements properties for Tungsten (W) including thermal conductivity,
- * density, and specific heat capacity as functions of temperature.
- */
 class Material {
    public:
-    /**
-     * @brief Constructs a new Material object.
-     *
-     * Initializes material properties (currently hardcoded for Tungsten).
-     */
-    Material();
+    Material() = default;  // Tungsten
+    static Material eurofer();
+    static Material constant(double conductivity, double density, double heat_capacity);
 
-    /**
-     * @brief Calculates thermal conductivity (k) at a given temperature.
-     *
-     * @param T Temperature in Kelvin.
-     * @return double Thermal conductivity in W/(m*K).
-     */
-    double getK(double T) const;
+    double getK(double temperature) const;    // W/(m K)
+    double getRho(double temperature) const;  // kg/m^3
+    double getCp(double temperature) const;   // J/(kg K)
+    void getProperties(const std::vector<double>& temperatures, std::vector<double>& k,
+                       std::vector<double>& rho, std::vector<double>& cp) const;
+    // Secant slope of volumetric sensible enthalpy, J/(m^3 K).
+    double meanCapacity(double initial, double final) const;
 
-    /**
-     * @brief Calculates density (rho) at a given temperature.
-     *
-     * @param T Temperature in Kelvin.
-     * @return double Density in kg/m^3.
-     */
-    double getRho(double T) const;
-
-    /**
-     * @brief Calculates specific heat capacity (cp) at a given temperature.
-     *
-     * @param T Temperature in Kelvin.
-     * @return double Specific heat capacity in J/(kg*K).
-     */
-    double getCp(double T) const;
-
-    /**
-     * @brief Helper to get all properties for a vector of temperatures.
-     *
-     * Computes k, rho, and cp for each temperature in the input vector.
-     *
-     * @param T Vector of input temperatures.
-     * @param k Output vector for thermal conductivity.
-     * @param rho Output vector for density.
-     * @param cp Output vector for specific heat capacity.
-     */
-    void getProperties(const std::vector<double>& T,
-                       std::vector<double>& k,    // NOLINT(runtime/references)
-                       std::vector<double>& rho,  // NOLINT(runtime/references)
-                       std::vector<double>& cp)   // NOLINT(runtime/references)
-        const;
+   private:
+    enum class Kind { Tungsten, Eurofer, Constant };
+    Kind kind = Kind::Tungsten;
+    double k = 0, rho = 0, cp = 0;
 };
-
-#endif  // INCLUDE_MATERIAL_H_
+#endif

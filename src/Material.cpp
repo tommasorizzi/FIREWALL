@@ -6,15 +6,69 @@
 #include "Material.h"
 
 #include <algorithm>
+#include <array>
+#include <span>
+#include <stdexcept>
 #include <cmath>
 #include <cstdio>
 
 constexpr double unphysical_value_T = 1e4;
 
-/**
- * Constructor.
- */
-Material::Material() {}
+namespace {
+// EUROFER97 table as implemented in MEMENTO material_prop_eurofer_mod.f90.
+constexpr std::array<double,9> temperatures{293.15,323.15,373.15,473.15,573.15,673.15,773.15,873.15,973.15};
+constexpr std::array<double,8> conductivity{28.08,28.86,29.78,30.38,30.01,29.47,29.58,31.12};
+constexpr std::array<double,8> heatCapacity{439,462,490,523,546,584,660,800};
+constexpr std::array<double,9> density{7744,7750,7740,7723,7691,7657,7625,7592,7559};
+
+double interpolate(double t, std::span<const double> values) {
+    auto end = temperatures.begin() + values.size();
+    auto it = std::lower_bound(temperatures.begin(), end, t);
+    if (it == temperatures.begin()) return values.front();
+    if (it == end) return values.back();
+    const auto i = it - temperatures.begin();
+    return std::lerp(values[i-1], values[i], (t-temperatures[i-1])/(*it-temperatures[i-1]));
+}
+}
+
+Material Material::eurofer() {
+    Material m;
+    m.kind = Kind::Eurofer;
+    return m;
+}
+
+Material Material::constant(double conductivity, double density, double heat_capacity) {
+    if (!(conductivity > 0 && density > 0 && heat_capacity > 0))
+        throw std::invalid_argument("material properties must be positive");
+    Material m;
+    m.kind = Kind::Constant;
+    m.k = conductivity;
+    m.rho = density;
+    m.cp = heat_capacity;
+    return m;
+}
+
+double Material::meanCapacity(double initial, double final) const {
+    if (kind == Kind::Constant) return rho * cp;
+    if (initial == final) return getRho(initial) * getCp(initial);
+    const auto [lo, hi] = std::minmax(initial, final);
+    constexpr std::array<double,4> tungstenBreaks{300.,3080.,3695.,10000.};
+    const std::span<const double> breaks = kind == Kind::Eurofer
+        ? std::span<const double>(temperatures) : std::span<const double>(tungstenBreaks);
+    // Three-point Gauss integration on each smooth interval. Exact for the
+    // product of two linear EUROFER properties and stable for small changes.
+    auto capacity = [this](double t) { return getRho(t) * getCp(t); };
+    double integral = 0, left = lo;
+    auto integrate = [&](double right) {
+        double mid = left + 0.5*(right-left);
+        double offset = 0.3872983346207417*(right-left);
+        integral += (right-left)*(5*capacity(mid-offset)+8*capacity(mid)+5*capacity(mid+offset))/18.;
+        left = right;
+    };
+    for (double t : breaks) if (left < t && t < hi) integrate(t);
+    integrate(hi);
+    return integral / (hi-lo);
+}
 
 /**
  * Retrieve the thermal conductivity of W at given temperature.
@@ -22,6 +76,8 @@ Material::Material() {}
  * T : Temperature at which thermal conductivity is evaluated.
  */
 double Material::getK(double T) const {
+    if (kind == Kind::Constant) return k;
+    if (kind == Kind::Eurofer) return interpolate(T, conductivity);
     T = std::max(300.0, std::min(T, unphysical_value_T));
     double Tm = 3695.0;
     if (299 <= T && T <= Tm) {
@@ -42,6 +98,8 @@ double Material::getK(double T) const {
  * T : Temperature at which mass density is evaluated.
  */
 double Material::getRho(double T) const {
+    if (kind == Kind::Constant) return rho;
+    if (kind == Kind::Eurofer) return interpolate(T, density);
     T = std::max(300.0, std::min(T, unphysical_value_T));
     const double conv = 1000.0;
     const double T0 = 293.15;
@@ -65,6 +123,8 @@ double Material::getRho(double T) const {
  * T : Temperature at which heat capacity is evaluated.
  */
 double Material::getCp(double T) const {
+    if (kind == Kind::Constant) return cp;
+    if (kind == Kind::Eurofer) return interpolate(T, heatCapacity);
     T = std::max(300.0, std::min(T, unphysical_value_T));
     const double conv = 1000.0 / 183.84;
 
@@ -80,4 +140,16 @@ double Material::getCp(double T) const {
         return 0.0;
     }
 
+}
+
+void Material::getProperties(const std::vector<double>& t, std::vector<double>& k_values,
+                             std::vector<double>& densities, std::vector<double>& heat_capacities) const {
+    k_values.resize(t.size());
+    densities.resize(t.size());
+    heat_capacities.resize(t.size());
+    for (size_t i=0; i<t.size(); ++i) {
+        k_values[i] = getK(t[i]);
+        densities[i] = getRho(t[i]);
+        heat_capacities[i] = getCp(t[i]);
+    }
 }

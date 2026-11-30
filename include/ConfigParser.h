@@ -45,6 +45,8 @@ class ConfigParser {
      */
     std::string getString(const std::string& key, const std::string& defaultValue) const;
 
+    bool contains(const std::string& key) const { return data.contains(key); }
+
    private:
     std::map<std::string, std::string> data; ///< Map storing the configuration key-value pairs.
 };

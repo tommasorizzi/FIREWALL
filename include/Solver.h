@@ -2,10 +2,13 @@
 #define INCLUDE_SOLVER_H_
 
 #include <vector>
-#include <assert.h>
 #include <fstream>
 #include <iostream>
 #include <span>
+#include <optional>
+#include <utility>
+#include <limits>
+#include <stdexcept>
 
 #include "ConfigParser.h"
 #include "Material.h"
@@ -16,17 +19,19 @@
  * Stores time steps, grid parameters, and physical constants for the simulation.
  */
 struct SimulationParams {
-    double dt_small;    ///< Small time step for initial high-flux period.
-    double dt_large;    ///< Large time step for later cooling period.
-    double t_start;     ///< Simulation start time.
-    double t_interm;    ///< Time to switch from small to large time steps.
-    double t_end;       ///< Simulation end time.
-    double t_dep;       ///< Duration of energy deposition.
-    double T_ini;       ///< Initial temperature.
-    double L;           ///< Total depth of the domain.
-    double L_sub;       ///< Depth of the refined grid region.
-    double delta_x1;    ///< Grid spacing in the refined region.
-    double delta_x2;    ///< Grid spacing in the coarse region.
+    double dt_small = 1e-7;    ///< Small time step for initial high-flux period.
+    double dt_large = 1e-3;    ///< Large time step for later cooling period.
+    double t_start = 0;     ///< Simulation start time.
+    double t_interm = 0;    ///< Time to switch from small to large time steps.
+    double t_end = 1e-3;       ///< Simulation end time.
+    double t_dep = 1e-6;       ///< Duration of energy deposition.
+    double T_ini = 300;       ///< Initial temperature.
+    double L = 0.024;           ///< Total depth of the domain.
+    double L_sub = 10;       ///< Refined region extends to L / L_sub.
+    double delta_x1 = 1.5e-6;    ///< Grid spacing in the refined region.
+    double delta_x2 = 1.5e-4;    ///< Grid spacing in the coarse region.
+
+    std::optional<double> w_thickness_m;
 
     /**
      * @brief Loads parameters from a ConfigParser object.
@@ -34,6 +39,14 @@ struct SimulationParams {
      * @param config The configuration parser containing parameter values.
      */
     void load(const ConfigParser& config) {
+        w_thickness_m.reset();
+        if (config.contains("w_thickness_m")) {
+            const auto thickness = config.getString("w_thickness_m", "");
+            size_t consumed = 0;
+            w_thickness_m = std::stod(thickness, &consumed);
+            if (consumed != thickness.size())
+                throw std::invalid_argument("w_thickness_m must be a length in metres");
+        }
         dt_small = config.getDouble("dt_small", dt_small);
         dt_large = config.getDouble("dt_large", dt_large);
         t_start = config.getDouble("t_start", t_start);
@@ -45,7 +58,7 @@ struct SimulationParams {
         L_sub = config.getDouble("L_sub", L_sub);
         delta_x1 = config.getDouble("delta_x1", delta_x1);
         delta_x2 = config.getDouble("delta_x2", delta_x2);
-        assert(t_dep > dt_small && "t_dep must be greater than dt_small");
+
     }
 
     /**
@@ -84,6 +97,24 @@ class Solver {
      */
     explicit Solver(const Material& material, const std::vector<double>& x);
 
+    struct Layer {
+        double thickness;
+        Material substrate = Material::eurofer();
+        // For externally supplied cell centres, specify the back face in metres.
+        // The front face is always at zero. CLI grids include the two endpoints.
+        std::optional<double> back_face = std::nullopt;
+    };
+    Solver(const Material& armour, const std::vector<double>& depths, Layer layer);
+    using EndTemperatures = std::optional<std::pair<double,double>>;
+    // Prescribed nodal power density in W/m^3. Layered endpoints are insulated
+    // unless both temperatures are specified (e.g. a steady conduction check).
+    std::vector<double> implicit_step(const std::vector<double>& old_temperature,
+                                     const std::vector<double>& power, double dt,
+                                     EndTemperatures ends = std::nullopt) const;
+    size_t firstSubstrate() const { return first_substrate; }
+    struct InterfaceState { double temperature, flux; };  // K, W/m^2 towards substrate
+    InterfaceState interfaceState(const std::vector<double>& temperature) const;
+
     /**
      * @brief Solves the heat equation for a given energy deposition profile.
      *
@@ -109,6 +140,10 @@ class Solver {
     void build_two_region_grid(const std::vector<double>& depths);
 
    private:
+    std::optional<Layer> layer;
+    size_t first_substrate = 0;
+    double armour_distance = 0;
+    double interfaceResistance(double left_T, double right_T) const;
     Material mat; ///< Material properties.
 
 
@@ -121,7 +156,7 @@ class Solver {
      * @param coeff Scaling coefficient.
      * @param src Output source term vector.
      */
-    void compute_source(const std::vector<double>& dE_dx, const std::span<double>& weights, const std::vector<char>& active_mask, double coeff, std::vector<double>& src) const ;
+    void compute_source(const std::vector<double>& dE_dx, const std::span<double>& weights, const std::vector<double>& active_mask, double coeff, std::vector<double>& src) const ;
 
     /**
      * @brief Assembles the tridiagonal matrix system for the implicit time step.
@@ -141,7 +176,7 @@ class Solver {
                           std::vector<double>& a,   // NOLINT(runtime/references)
                           std::vector<double>& b,   // NOLINT(runtime/references)
                           std::vector<double>& c,   // NOLINT(runtime/references)
-                          std::vector<double>& d) const;  // NOLINT(runtime/references)
+                          std::vector<double>& d, EndTemperatures ends) const;  // NOLINT(runtime/references)
 
     /**
      * @brief Solves a tridiagonal linear system using the Thomas algorithm.
@@ -154,18 +189,6 @@ class Solver {
      */
     std::vector<double> thomas_solve(const std::vector<double>& a, const std::vector<double>& b,
                                      const std::vector<double>& c, const std::vector<double>& d) const;
-
-    /**
-     * @brief Performs a single implicit time step.
-     *
-     * Uses Newton-Raphson iteration to handle non-linear material properties.
-     *
-     * @param Tn Temperatures at previous time step.
-     * @param src Source term.
-     * @param dt Time step size.
-     * @return std::vector<double> New temperatures.
-     */
-    std::vector<double> implicit_step(const std::vector<double>& Tn, const std::vector<double>& src, double dt) const;
 
     std::vector<double> h_face; ///< Distance between face centers.
     std::vector<double> dx_cell; ///< Cell widths.
