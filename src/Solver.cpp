@@ -322,11 +322,15 @@ std::vector<double> Solver::implicit_step(const std::vector<double>& Tn, const s
         }
 
         T_guess = T_new;
-        if (maxdiff < tol) break;
+        // The attainable absolute change scales with temperature. At high loads
+        // a few floating-point spacings can exceed the nominal tolerance.
+        const double roundoff = layer ? 32 * std::numeric_limits<double>::epsilon()
+            * *std::max_element(T_guess.begin(), T_guess.end()) : 0.;
+        if (maxdiff < tol + roundoff) break;
     }
 
     if (layer && (!std::all_of(T_guess.begin(), T_guess.end(), [](double t){return std::isfinite(t);}) || m == max_iter))
-        throw std::runtime_error("layered heat step failed to converge; reduce dt");
+        throw std::runtime_error("layered heat step failed to converge; max change (nanokelvin) " + std::to_string(maxdiff*1.e9) + ", peak K " + std::to_string(*std::max_element(T_guess.begin(),T_guess.end())));
     if (m == max_iter) {
         std::cerr << "Warning: implicit_step did not converge in " << max_iter << " iterations. maxdiff=" << maxdiff << std::endl;
     }
