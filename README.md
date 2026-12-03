@@ -17,11 +17,24 @@ The official FIREWALL paper is TO BE ADDED.
 
 ## Layered tungsten and EUROFER97
 
-Set `w_thickness_m: 0.0005` in the simulation configuration for uniform 0.5 mm tungsten armour on EUROFER97. For variable armour, put a one-dimensional `/w_thickness_m` dataset in the wall HDF5 file instead. Supply one length in metres per mesh row, including row zero. The solver uses the physical bond location on the shared depth grid. A triangle may have a thickness from zero to the full depth `L`. With neither input, FIREWALL selects its original homogeneous tungsten solver.
+This fork extends FIREWALL's 1D heat solver to a tungsten armour layer bonded to EUROFER97. It uses temperature-dependent thermal properties for both materials. The substrate extends from the specified bond to the back of the simulated column. Thermal resistance between depth nodes uses the actual distance through each material, so the physical bond can fall between nodes of the shared grid.
 
-Layered outputs include the bond temperature and normal heat flux, the applied thickness, and the first time a EUROFER node exceeds 873.15 K. The CLI uses its supplied deposition lookup. A predictive calculation requires a source appropriate to the material stack.
+For uniform 0.5 mm W, add the following line to your existing solver configuration.
 
-The illustrated report explains the implementation and all three benchmarks. The reproduction notes include commands for rerunning the MEMENTO comparison and regenerating the figures. [Heat-solver report](docs/layered-heat-solver.pdf) · [Benchmark reproduction](tests/layered/README.md)
+```yaml
+w_thickness_m: 0.0005
+```
+
+For 2 mm W use `0.002`. For variable thickness, supply a one-dimensional `/w_thickness_m` dataset in the wall HDF5 instead. Enter one value in metres per mesh row, including row zero. Thickness ranges from zero for all EUROFER to the full simulated depth `L` for all tungsten. With neither thickness input, FIREWALL uses the homogeneous tungsten solver.
+
+With `--store_all_times`, the output contains histories indexed by `wall_ids` and `times`. The bond temperature is in `interface_temperature_K`. Flux into the substrate is positive in `interface_flux_W_m2`. The `eurofer_over_873K_time_s` dataset records the first time any EUROFER node exceeds the conductivity and heat-capacity table limit. `energy_fraction` gives the fraction of the full deposition applied when the W surface first reaches 3695 K, including partial marker pulses. The transport lookup remains a solver input. Material-specific deposition requires appropriate transport profiles.
+
+| Folder | Contents |
+|---|---|
+| [`benchmarks/`](benchmarks/) | FIREWALL–MEMENTO comparisons at melt onset and at the end of the reduced pulse, with depth profiles, zoomed plots and reproduction commands |
+| [`demo/`](demo/) | Paired-face DEMO limiter example for 0.5 mm and 2 mm W, with run scripts, figures and a combined report |
+
+The implementation report explains the interface scheme and the three automated thermal benchmarks. [Heat-solver report](docs/layered-heat-solver.pdf) · [Automated verification](tests/layered/README.md)
 
 ## Requirements
 
@@ -44,7 +57,7 @@ Additionally, to use the post-processing Python scripts, you need the following 
 The documentation theme is a git submodule, so clone recursively:
 
 ```bash
-git clone --recurse-submodules https://github.com/iterorganization/FIREWALL.git
+git clone --recurse-submodules --branch w-eurofer-interface https://github.com/tommasorizzi/FIREWALL.git
 cd FIREWALL
 ```
 

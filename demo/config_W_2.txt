@@ -1,0 +1,13 @@
+T_ini: 300
+L: 0.024
+L_sub: 60
+delta_x1: 5e-6
+delta_x2: 1e-4
+t_start: 0.267008
+t_interm: 0.267617
+t_end: 0.2776
+dt_small: 5e-7
+dt_large: 5e-5
+t_dep: 1e-6
+
+w_thickness_m: 0.002

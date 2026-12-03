@@ -1,0 +1,66 @@
+{
+  "hit_cells": 6668,
+  "no_strikes": 29613,
+  "crossed": 1327,
+  "hit_below_threshold": 5341,
+  "crossed_area_m2": 0.15121464218782987,
+  "hit_area_m2": 0.8252583895776542,
+  "mesh_area_m2": 5.1352788823017885,
+  "initial_K": 300.0,
+  "profile_deposited_J": 7510492.900633096,
+  "max_energy_fraction_check_error": 5.3510085251673445e-11,
+  "example_depth_profile": {
+    "vtk_cell_id": 28567,
+    "first_any_depth_s": 0.2670310000000007,
+    "hottest_depth_at_first_crossing_mm": 0.0
+  },
+  "time_steps": 1418,
+  "run_end_s": 0.2776,
+  "pulse_steps_range": [
+    3,
+    3
+  ],
+  "max_relative_pulse_duration_error": 2.6755486715046572e-11,
+  "last_first_crossing_s": 0.26749600000001406,
+  "earliest_vtk_id": 24175,
+  "earliest_s": 0.26701300000000017,
+  "earliest_us": 3.9997000001457117,
+  "earliest_bracket_s": [
+    0.26701250000000015,
+    0.26701300000000017
+  ],
+  "earliest_vtk_centroid_m": [
+    -0.537102997303009,
+    5.358746528625488,
+    2.6179399490356445
+  ],
+  "earliest_firewall_id": 6163,
+  "first_crossings_after_last_pulse": 0,
+  "max_fluence_cell_crossing_s": 0.2670310000000007,
+  "at_melt_percentiles": {
+    "incident_energy_at_melt_pct": {
+      "min": 1.6357400092942709,
+      "q25": 8.539067888650912,
+      "median": 11.611371906925978,
+      "q75": 35.9614065862687,
+      "max": 100.0
+    },
+    "applied_deposition_at_melt_pct": {
+      "min": 1.568041806574863,
+      "q25": 8.198352105602506,
+      "median": 11.143126504354509,
+      "q75": 34.97615837223734,
+      "max": 100.00000000267558
+    },
+    "profile_energy_arrived_at_melt_pct": {
+      "min": 1.6007312285171698,
+      "q25": 8.49971897258173,
+      "median": 11.575279391171915,
+      "q75": 35.820630471084215,
+      "max": 100.0
+    }
+  },
+  "w_thickness_m": 0.0005,
+  "eurofer_over_873K_count": 1550,
+  "eurofer_over_873K_before_or_at_W_melt_count": 729
+}

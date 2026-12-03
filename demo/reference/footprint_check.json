@@ -1,0 +1,23 @@
+{
+  "bin_width_mm": 10,
+  "roi_xy_bounds_m": [
+    0.055,
+    0.27,
+    0.25,
+    0.4
+  ],
+  "direct_roi_J": 1802524.5135769646,
+  "pooled_roi_J": 1800858.3434271265,
+  "roi_relative_difference": -0.0009243536702486788,
+  "direct_max_bin_MJ_m2": 135.44567211888767,
+  "example_pair": [
+    14664,
+    54488
+  ],
+  "overlap_fraction_of_second": 0.9999174421281224,
+  "example_original_vtk_MJ_m2": [
+    65.49416173127419,
+    0.1116115890140763
+  ],
+  "example_pooled_MJ_m2": 65.61286864581069
+}

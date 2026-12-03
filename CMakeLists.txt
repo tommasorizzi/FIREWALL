@@ -81,6 +81,10 @@ target_link_libraries(benching PRIVATE core_lib firewall_warnings)
 add_executable(benching_workflow tests/bench_workflow.cpp)
 target_link_libraries(benching_workflow PRIVATE core_lib firewall_warnings)
 
+# Prescribed depth profiles for the layered FIREWALL–MEMENTO benchmark.
+add_executable(layered_profile_bench benchmarks/firewall_column.cpp)
+target_link_libraries(layered_profile_bench PRIVATE core_lib firewall_warnings)
+
 # -----------------------------------------------------------------------------
 # Tests
 # -----------------------------------------------------------------------------

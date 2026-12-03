@@ -12,3 +12,6 @@ tests/results/results.h5
 # Documentation
 docs/html/
 docs/latex/
+
+# Local Python post-processing cache
+__pycache__/
