@@ -4,9 +4,9 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 import numpy as np
 from scipy.io import loadmat
@@ -58,7 +58,7 @@ def memento_inputs(run, depth, power, thickness, step, time):
     }
     for key, value in settings.items():
         template, replaced = re.subn(
-            r"^" + re.escape(key) + r" = .*$", f"{key} = {value}", template, flags=re.M
+            r"^" + re.escape(key) + r" = .*$", f"{key} = {value}", template, flags=re.MULTILINE
         )
         if replaced != 1:
             raise ValueError(f"Expected one setting named {key}")
